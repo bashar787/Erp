@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -42,6 +41,7 @@ import androidx.navigation.compose.*
 import androidx.room.Room
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow // تم إضافة هذا الاستدعاء المهم
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -55,6 +55,7 @@ fun convertArabicToEnglishNumbers(input: String): String {
         .replace('٦', '6').replace('٧', '7').replace('٨', '8').replace('٩', '9')
 }
 
+// دالة المشاركة (تم إصلاحها لإرسال الصور)
 fun shareProducts(context: Context, products: List<Product>) {
     val textBuilder = StringBuilder()
     products.forEach { product ->
@@ -62,21 +63,29 @@ fun shareProducts(context: Context, products: List<Product>) {
         if (product.salePrice > 0) textBuilder.append("💰 السعر: ${product.salePrice} ر.ي\n")
         textBuilder.append("-------------------\n")
     }
+
     val intent = if (products.size == 1 && products.first().imageUri != null) {
+        // إذا كان منتجاً واحداً وله صورة، نرسل الصورة مع النص
         Intent(Intent.ACTION_SEND).apply {
             type = "image/*"
             putExtra(Intent.EXTRA_STREAM, Uri.parse(products.first().imageUri))
             putExtra(Intent.EXTRA_TEXT, textBuilder.toString())
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) // إذن قراءة الصورة
         }
     } else {
+        // إذا كانت عدة منتجات أو بدون صور، نرسل النص فقط
         Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, textBuilder.toString())
         }
     }
+
     intent.setPackage("com.whatsapp")
-    try { context.startActivity(intent) } catch (e: Exception) {
-        intent.setPackage(null); context.startActivity(Intent.createChooser(intent, "مشاركة عبر"))
+    try {
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        intent.setPackage(null)
+        context.startActivity(Intent.createChooser(intent, "مشاركة عبر"))
     }
 }
 
@@ -95,7 +104,6 @@ object DatabaseProvider {
 class AppViewModel(context: android.content.Context) : ViewModel() {
     private val db = DatabaseProvider.getDatabase(context)
     
-    // Products
     val products: StateFlow<List<Product>> = db.productDao().getAllProducts().let { flow ->
         val state = MutableStateFlow<List<Product>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
@@ -103,7 +111,6 @@ class AppViewModel(context: android.content.Context) : ViewModel() {
     }
     fun addProduct(product: Product) { viewModelScope.launch(Dispatchers.IO) { db.productDao().insertProduct(product) } }
 
-    // Suppliers
     val suppliers: StateFlow<List<Supplier>> = db.supplierDao().getAllSuppliers().let { flow ->
         val state = MutableStateFlow<List<Supplier>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
@@ -111,7 +118,6 @@ class AppViewModel(context: android.content.Context) : ViewModel() {
     }
     fun addSupplier(supplier: Supplier) { viewModelScope.launch(Dispatchers.IO) { db.supplierDao().insertSupplier(supplier) } }
 
-    // Ledger
     fun getLedger(supplierId: Int): Flow<List<LedgerTransaction>> = db.ledgerDao().getTransactionsForSupplier(supplierId)
     fun addTransaction(transaction: LedgerTransaction) { viewModelScope.launch(Dispatchers.IO) { db.ledgerDao().insertTransaction(transaction) } }
 }
@@ -161,7 +167,6 @@ fun MainScreen() {
     }
 }
 
-// --- الشاشات السابقة (الرئيسية، الأصناف، إضافة صنف) تبقى كما هي تقريباً ---
 @Composable
 fun HomeScreen(viewModel: AppViewModel) {
     val productList by viewModel.products.collectAsState()
@@ -247,13 +252,20 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> imageUri = uri?.toString() }
 
+    // التحقق من الخسارة
+    val pPrice = convertArabicToEnglishNumbers(purchasePrice).toDoubleOrNull() ?: 0.0
+    val sPrice = convertArabicToEnglishNumbers(salePrice).toDoubleOrNull() ?: 0.0
+    val isLoss = (salePrice.isNotBlank() && purchasePrice.isNotBlank() && sPrice < pPrice)
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("إضافة صنف جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
         Spacer(modifier = Modifier.height(16.dp))
+        
         Box(modifier = Modifier.fillMaxWidth().height(150.dp).background(Color.LightGray.copy(alpha = 0.3f), RoundedCornerShape(8.dp)).clickable { launcher.launch("image/*") }, contentAlignment = Alignment.Center) {
             if (imageUri != null) AsyncImage(model = imageUri, contentDescription = "صورة الصنف", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Add, contentDescription = null, tint = Color.Gray); Text("إضافة صورة للمنتج", color = Color.Gray) }
         }
+        
         Spacer(modifier = Modifier.height(16.dp))
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف (إلزامي)") }, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
@@ -261,26 +273,33 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("القسم") }, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        
+        // رسالة تحذير الخسارة
+        if (isLoss) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text("⚠️ تحذير: سعر البيع أقل من سعر الشراء (خسارة)!", color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        
         Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("الكمية") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("الكمية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        
         Spacer(modifier = Modifier.height(16.dp))
+        
         Button(onClick = { 
             if (name.isNotBlank()) {
-                viewModel.addProduct(Product(name = name, barcode = barcode, category = if(category.isBlank()) "عام" else category, purchasePrice = convertArabicToEnglishNumbers(purchasePrice).toDoubleOrNull() ?: 0.0, salePrice = convertArabicToEnglishNumbers(salePrice).toDoubleOrNull() ?: 0.0, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
+                viewModel.addProduct(Product(name = name, barcode = barcode, category = if(category.isBlank()) "عام" else category, purchasePrice = pPrice, salePrice = sPrice, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
                 onSaveSuccess()
             }
         }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ الصنف") }
     }
 }
 
-// --- الشاشات الجديدة: الموردين وكشف الحساب ---
 @Composable
 fun SuppliersScreen(viewModel: AppViewModel, navController: androidx.navigation.NavController) {
     val supplierList by viewModel.suppliers.collectAsState()
-
     Scaffold(
         floatingActionButton = {
             FloatingActionButton(onClick = { navController.navigate("add_supplier") }, containerColor = Color(0xFFD71936), contentColor = Color.White) { Icon(Icons.Default.Add, contentDescription = "إضافة مورد") }
@@ -323,20 +342,17 @@ fun AddSupplierScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     }
 }
 
-// شاشة كشف الحساب (مستوحاة من صورتك)
 @Composable
 fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel) {
     val transactions by viewModel.getLedger(supplierId).collectAsState(initial = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
     
-    // حساب الرصيد الإجمالي الحالي
     var totalBalance = 0.0
     transactions.forEach { if (it.isDebit) totalBalance += it.amount else totalBalance -= it.amount }
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F5))) {
         TopAppBar(title = { Text("كشف حساب: $supplierName") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White))
         
-        // شريط الرصيد الحالي
         Card(modifier = Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("الرصيد الحالي", color = Color.Gray)
@@ -344,7 +360,6 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
             }
         }
 
-        // جدول الحركات
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("الرصيد", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
             Text("المبلغ", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
@@ -355,15 +370,11 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
 
         LazyColumn(modifier = Modifier.weight(1f)) {
             var runningBalance = 0.0
-            // نعكس القائمة لعرض الأقدم أولاً لحساب الرصيد المتحرك
             items(transactions.reversed()) { trx ->
                 if (trx.isDebit) runningBalance += trx.amount else runningBalance -= trx.amount
                 
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    // الرصيد المتحرك
                     Text("${String.format("%.2f", runningBalance)}", modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp)
-                    
-                    // المبلغ والسهم
                     Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = if (trx.isDebit) Icons.Default.ArrowDropDown else Icons.Default.ArrowDropUp,
@@ -372,11 +383,7 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
                         )
                         Text("${trx.amount}", color = if (trx.isDebit) Color.Red else Color(0xFF4CAF50), fontWeight = FontWeight.Bold)
                     }
-                    
-                    // التفاصيل
                     Text(trx.description, modifier = Modifier.weight(2f), textAlign = TextAlign.Center)
-                    
-                    // التاريخ
                     val sdf = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault())
                     Text(sdf.format(Date(trx.date)), modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp)
                 }
@@ -391,11 +398,10 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
         ) { Text("إضافة حركة / دفعة جديدة") }
     }
 
-    // نافذة إضافة حركة
     if (showAddDialog) {
         var desc by remember { mutableStateOf("") }
         var amount by remember { mutableStateOf("") }
-        var isDebit by remember { mutableStateOf(true) } // true=عليه (شراء)، false=له (دفعة)
+        var isDebit by remember { mutableStateOf(true) }
 
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
