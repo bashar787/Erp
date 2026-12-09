@@ -1,8 +1,13 @@
 package com.example.erp
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -29,11 +35,40 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-// دالة لتحويل الأرقام العربية إلى إنجليزية
+// دالة تحويل الأرقام العربية
 fun convertArabicToEnglishNumbers(input: String): String {
     return input.replace('٠', '0').replace('١', '1').replace('٢', '2')
         .replace('٣', '3').replace('٤', '4').replace('٥', '5')
         .replace('٦', '6').replace('٧', '7').replace('٨', '8').replace('٩', '9')
+}
+
+// دالة المشاركة عبر واتساب (أو أي تطبيق آخر)
+fun shareProducts(context: Context, products: List<Product>) {
+    val textBuilder = StringBuilder()
+    textBuilder.append("مرحباً، إليك تفاصيل المنتجات:\n\n")
+    
+    products.forEach { product ->
+        textBuilder.append("📌 اسم الصنف: ${product.name}\n")
+        if (product.salePrice > 0) {
+            textBuilder.append("💰 السعر: ${product.salePrice} ريال يمني\n")
+        }
+        textBuilder.append("-------------------\n")
+    }
+
+    val sendIntent = Intent().apply {
+        action = Intent.ACTION_SEND
+        putExtra(Intent.EXTRA_TEXT, textBuilder.toString())
+        type = "text/plain"
+        setPackage("com.whatsapp") // فتح واتساب مباشرة
+    }
+    
+    try {
+        context.startActivity(sendIntent)
+    } catch (e: Exception) {
+        // في حال لم يكن واتساب مثبتاً، نفتح قائمة المشاركة العامة
+        sendIntent.setPackage(null)
+        context.startActivity(Intent.createChooser(sendIntent, "مشاركة عبر"))
+    }
 }
 
 object DatabaseProvider {
@@ -44,8 +79,7 @@ object DatabaseProvider {
                 context.applicationContext,
                 AppDatabase::class.java,
                 "erp_database"
-            ).fallbackToDestructiveMigration() // مسح البيانات القديمة عند تحديث الجداول
-            .build()
+            ).fallbackToDestructiveMigration().build()
             instance = newInstance
             newInstance
         }
@@ -54,17 +88,13 @@ object DatabaseProvider {
 
 class ProductViewModel(context: android.content.Context) : ViewModel() {
     private val dao = DatabaseProvider.getDatabase(context).productDao()
-    
     val products: StateFlow<List<Product>> = dao.getAllProducts().let { flow ->
         val state = MutableStateFlow<List<Product>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
         state
     }
-
     fun addProduct(product: Product) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dao.insertProduct(product)
-        }
+        viewModelScope.launch(Dispatchers.IO) { dao.insertProduct(product) }
     }
 }
 
@@ -72,7 +102,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            // إجبار التطبيق على الاتجاه من اليمين لليسار
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(
                     colorScheme = lightColorScheme(
@@ -96,14 +125,16 @@ fun MainScreen() {
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(icon = { Icon(Icons.Default.Home, null) }, label = { Text("الرئيسية") }, selected = true, onClick = { })
-                NavigationBarItem(icon = { Icon(Icons.Default.List, null) }, label = { Text("الأصناف") }, selected = false, onClick = { })
+                NavigationBarItem(icon = { Icon(Icons.Default.Home, null) }, label = { Text("الرئيسية") }, selected = navController.currentDestination?.route == "home", onClick = { navController.navigate("home") { popUpTo("home") } })
+                NavigationBarItem(icon = { Icon(Icons.Default.List, null) }, label = { Text("الأصناف") }, selected = navController.currentDestination?.route == "products", onClick = { navController.navigate("products") { popUpTo("home") } })
+                
                 FloatingActionButton(
                     onClick = { navController.navigate("add_product") },
                     containerColor = Color(0xFFD71936),
                     contentColor = Color.White,
                     modifier = Modifier.offset(y = (-15).dp)
                 ) { Icon(Icons.Default.Add, contentDescription = "إضافة") }
+                
                 NavigationBarItem(icon = { Icon(Icons.Default.ShoppingCart, null) }, label = { Text("الطلبات") }, selected = false, onClick = { })
                 NavigationBarItem(icon = { Icon(Icons.Default.Menu, null) }, label = { Text("المزيد") }, selected = false, onClick = { })
             }
@@ -111,89 +142,176 @@ fun MainScreen() {
     ) { paddingValues ->
         NavHost(navController = navController, startDestination = "home", modifier = Modifier.padding(paddingValues)) {
             
-            // الشاشة الرئيسية
-            composable("home") { 
-                val productList by viewModel.products.collectAsState()
-                Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                    Text("لوحة التحكم", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    // رأس الجدول
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("التسعيرة", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                        Text("الصنف", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            composable("home") { HomeScreen(viewModel) }
+            composable("products") { AllProductsScreen(viewModel) }
+            composable("add_product") { AddProductScreen(viewModel) { navController.popBackStack() } }
+            
+        }
+    }
+}
+
+@Composable
+fun HomeScreen(viewModel: ProductViewModel) {
+    val productList by viewModel.products.collectAsState()
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+        Text("لوحة التحكم", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("التسعيرة", fontWeight = FontWeight.Bold)
+            Text("الصنف", fontWeight = FontWeight.Bold)
+        }
+        Divider(color = Color.Gray, thickness = 1.dp, modifier = Modifier.padding(vertical = 4.dp))
+        
+        LazyColumn {
+            items(productList.take(5)) { product -> // عرض آخر 5 أصناف فقط في الرئيسية
+                ProductCard(product)
+            }
+        }
+    }
+}
+
+// --- شاشة جميع الأصناف مع ميزة التحديد للمشاركة ---
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AllProductsScreen(viewModel: ProductViewModel) {
+    val productList by viewModel.products.collectAsState()
+    val context = LocalContext.current
+    
+    var isSelectionMode by remember { mutableStateOf(false) }
+    val selectedProducts = remember { mutableStateListOf<Product>() }
+
+    Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F5))) {
+        // الشريط العلوي
+        TopAppBar(
+            title = { Text(if (isSelectionMode) "تم تحديد ${selectedProducts.size}" else "جميع الأصناف") },
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
+            actions = {
+                if (isSelectionMode) {
+                    IconButton(onClick = { 
+                        if (selectedProducts.isNotEmpty()) shareProducts(context, selectedProducts)
+                    }) {
+                        Icon(Icons.Default.Share, contentDescription = "مشاركة", tint = Color(0xFFD71936))
                     }
-                    Divider(color = Color.Gray, thickness = 1.dp, modifier = Modifier.padding(vertical = 4.dp))
-                    
-                    LazyColumn {
-                        items(productList) { product ->
-                            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    // السعر على اليمين (بسبب RTL)
-                                    Text("${product.salePrice} ر.ي", color = Color(0xFFD71936), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                                    // اسم الصنف على اليسار
-                                    Text(product.name, style = MaterialTheme.typography.bodyLarge)
+                    IconButton(onClick = { 
+                        isSelectionMode = false
+                        selectedProducts.clear()
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = "إلغاء")
+                    }
+                } else {
+                    TextButton(onClick = { isSelectionMode = true }) {
+                        Text("تحديد للمشاركة", color = Color(0xFFD71936))
+                    }
+                }
+            }
+        )
+
+        LazyColumn(modifier = Modifier.padding(16.dp)) {
+            items(productList) { product ->
+                val isSelected = selectedProducts.contains(product)
+                
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .combinedClickable(
+                            onClick = {
+                                if (isSelectionMode) {
+                                    if (isSelected) selectedProducts.remove(product) else selectedProducts.add(product)
+                                }
+                            },
+                            onLongClick = {
+                                if (!isSelectionMode) {
+                                    isSelectionMode = true
+                                    selectedProducts.add(product)
                                 }
                             }
-                        }
-                    }
-                }
-            }
-            
-            // شاشة إضافة صنف
-            composable("add_product") { 
-                var name by remember { mutableStateOf("") }
-                var barcode by remember { mutableStateOf("") }
-                var category by remember { mutableStateOf("") }
-                var purchasePrice by remember { mutableStateOf("") }
-                var salePrice by remember { mutableStateOf("") }
-                var quantity by remember { mutableStateOf("") }
-
-                Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
-                    Text("إضافة صنف جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف (إلزامي)") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = barcode, onValueChange = { barcode = it }, label = { Text("الباركود") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("القسم") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, modifier = Modifier.fillMaxWidth())
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("الكمية") }, modifier = Modifier.fillMaxWidth())
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-                    
-                    Button(
-                        onClick = { 
-                            if (name.isNotBlank()) {
-                                val finalSalePrice = convertArabicToEnglishNumbers(salePrice).toDoubleOrNull() ?: 0.0
-                                val finalPurchasePrice = convertArabicToEnglishNumbers(purchasePrice).toDoubleOrNull() ?: 0.0
-                                val finalQuantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0
-                                
-                                viewModel.addProduct(
-                                    Product(
-                                        name = name, 
-                                        barcode = barcode, 
-                                        category = if(category.isBlank()) "عام" else category, 
-                                        purchasePrice = finalPurchasePrice, 
-                                        salePrice = finalSalePrice, 
-                                        quantity = finalQuantity
-                                    )
+                        ),
+                    colors = CardDefaults.cardColors(containerColor = if (isSelected) Color(0xFFFFEBEE) else Color.White)
+                ) {
+                    Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (isSelectionMode) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = {
+                                        if (isSelected) selectedProducts.remove(product) else selectedProducts.add(product)
+                                    }
                                 )
-                                navController.popBackStack()
                             }
-                        }, 
-                        modifier = Modifier.fillMaxWidth(), 
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))
-                    ) {
-                        Text("حفظ الصنف")
+                            Text(product.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
+                        }
+                        Text("${product.salePrice} ر.ي", color = Color(0xFFD71936), fontWeight = FontWeight.Bold)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun ProductCard(product: Product) {
+    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("${product.salePrice} ر.ي", color = Color(0xFFD71936), fontWeight = FontWeight.Bold)
+            Text(product.name, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+}
+
+// --- شاشة إضافة صنف ---
+@Composable
+fun AddProductScreen(viewModel: ProductViewModel, onSaveSuccess: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var barcode by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("") }
+    var purchasePrice by remember { mutableStateOf("") }
+    var salePrice by remember { mutableStateOf("") }
+    var quantity by remember { mutableStateOf("") }
+
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        Text("إضافة صنف جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف (إلزامي)") }, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(value = barcode, onValueChange = { barcode = it }, label = { Text("الباركود") }, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("القسم") }, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, modifier = Modifier.fillMaxWidth())
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("الكمية") }, modifier = Modifier.fillMaxWidth())
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        Button(
+            onClick = { 
+                if (name.isNotBlank()) {
+                    val finalSalePrice = convertArabicToEnglishNumbers(salePrice).toDoubleOrNull() ?: 0.0
+                    val finalPurchasePrice = convertArabicToEnglishNumbers(purchasePrice).toDoubleOrNull() ?: 0.0
+                    val finalQuantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0
+                    
+                    viewModel.addProduct(
+                        Product(
+                            name = name, 
+                            barcode = barcode, 
+                            category = if(category.isBlank()) "عام" else category, 
+                            purchasePrice = finalPurchasePrice, 
+                            salePrice = finalSalePrice, 
+                            quantity = finalQuantity
+                        )
+                    )
+                    onSaveSuccess()
+                }
+            }, 
+            modifier = Modifier.fillMaxWidth(), 
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))
+        ) {
+            Text("حفظ الصنف")
         }
     }
 }
