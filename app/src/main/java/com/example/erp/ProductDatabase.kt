@@ -3,7 +3,6 @@ package com.example.erp
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
-// --- جداول المنتجات ---
 @Entity(tableName = "products")
 data class Product(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -24,7 +23,6 @@ interface ProductDao {
     suspend fun insertProduct(product: Product)
 }
 
-// --- جداول الموردين وكشف الحساب ---
 @Entity(tableName = "suppliers")
 data class Supplier(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -37,9 +35,9 @@ data class LedgerTransaction(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val supplierId: Int,
     val date: Long = System.currentTimeMillis(),
-    val description: String, // مثلاً: "شراء بضاعة" أو "دفعة نقدية"
+    val description: String,
     val amount: Double,
-    val isDebit: Boolean // true = أحمر (عليه/مدين)، false = أخضر (له/دائن)
+    val isDebit: Boolean
 )
 
 @Dao
@@ -58,13 +56,55 @@ interface LedgerDao {
     suspend fun insertTransaction(transaction: LedgerTransaction)
 }
 
+// --- جداول الطلبات ---
+@Entity(tableName = "orders")
+data class OrderEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val customerName: String,
+    val date: Long = System.currentTimeMillis(),
+    val totalAmount: Double
+)
+
+@Entity(tableName = "order_items")
+data class OrderItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val orderId: Int,
+    val productName: String,
+    val price: Double,
+    val quantity: Double
+)
+
+// كلاس مساعد لجلب الطلب مع تفاصيله
+data class OrderWithItems(
+    @Embedded val order: OrderEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "orderId"
+    )
+    val items: List<OrderItemEntity>
+)
+
+@Dao
+interface OrderDao {
+    @Transaction
+    @Query("SELECT * FROM orders ORDER BY date DESC")
+    fun getAllOrdersWithItems(): Flow<List<OrderWithItems>>
+
+    @Insert
+    suspend fun insertOrder(order: OrderEntity): Long
+
+    @Insert
+    suspend fun insertOrderItems(items: List<OrderItemEntity>)
+}
+
 @Database(
-    entities = [Product::class, Supplier::class, LedgerTransaction::class], 
-    version = 4, 
+    entities = [Product::class, Supplier::class, LedgerTransaction::class, OrderEntity::class, OrderItemEntity::class], 
+    version = 5, 
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
     abstract fun supplierDao(): SupplierDao
     abstract fun ledgerDao(): LedgerDao
+    abstract fun orderDao(): OrderDao
 }
