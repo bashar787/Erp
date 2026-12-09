@@ -41,7 +41,7 @@ import androidx.navigation.compose.*
 import androidx.room.Room
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow // تم إضافة هذا الاستدعاء المهم
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -55,25 +55,20 @@ fun convertArabicToEnglishNumbers(input: String): String {
         .replace('٦', '6').replace('٧', '7').replace('٨', '8').replace('٩', '9')
 }
 
-// دالة المشاركة (تم إصلاحها لإرسال الصور)
-fun shareProducts(context: Context, products: List<Product>) {
+// دالة مشاركة منتج واحد (صورة + نص)
+fun shareSingleProduct(context: Context, product: Product) {
     val textBuilder = StringBuilder()
-    products.forEach { product ->
-        textBuilder.append("📌 اسم الصنف: ${product.name}\n")
-        if (product.salePrice > 0) textBuilder.append("💰 السعر: ${product.salePrice} ر.ي\n")
-        textBuilder.append("-------------------\n")
-    }
+    textBuilder.append("📌 اسم الصنف: ${product.name}\n")
+    if (product.salePrice > 0) textBuilder.append("💰 السعر: ${product.salePrice} ر.ي\n")
 
-    val intent = if (products.size == 1 && products.first().imageUri != null) {
-        // إذا كان منتجاً واحداً وله صورة، نرسل الصورة مع النص
+    val intent = if (product.imageUri != null) {
         Intent(Intent.ACTION_SEND).apply {
             type = "image/*"
-            putExtra(Intent.EXTRA_STREAM, Uri.parse(products.first().imageUri))
+            putExtra(Intent.EXTRA_STREAM, Uri.parse(product.imageUri))
             putExtra(Intent.EXTRA_TEXT, textBuilder.toString())
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) // إذن قراءة الصورة
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     } else {
-        // إذا كانت عدة منتجات أو بدون صور، نرسل النص فقط
         Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, textBuilder.toString())
@@ -190,6 +185,7 @@ fun AllProductsScreen(viewModel: AppViewModel) {
     val context = LocalContext.current
     var isSelectionMode by remember { mutableStateOf(false) }
     val selectedProducts = remember { mutableStateListOf<Product>() }
+    var showShareDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F5))) {
         TopAppBar(
@@ -197,7 +193,7 @@ fun AllProductsScreen(viewModel: AppViewModel) {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White),
             actions = {
                 if (isSelectionMode) {
-                    IconButton(onClick = { if (selectedProducts.isNotEmpty()) shareProducts(context, selectedProducts) }) { Icon(Icons.Default.Share, contentDescription = "مشاركة", tint = Color(0xFFD71936)) }
+                    IconButton(onClick = { if (selectedProducts.isNotEmpty()) showShareDialog = true }) { Icon(Icons.Default.Share, contentDescription = "مشاركة", tint = Color(0xFFD71936)) }
                     IconButton(onClick = { isSelectionMode = false; selectedProducts.clear() }) { Icon(Icons.Default.Close, contentDescription = "إلغاء") }
                 } else {
                     TextButton(onClick = { isSelectionMode = true }) { Text("تحديد للمشاركة", color = Color(0xFFD71936)) }
@@ -224,6 +220,35 @@ fun AllProductsScreen(viewModel: AppViewModel) {
                 }
             }
         }
+    }
+
+    // نافذة مشاركة المنتجات المتعددة
+    if (showShareDialog) {
+        AlertDialog(
+            onDismissRequest = { showShareDialog = false },
+            title = { Text("مشاركة المنتجات") },
+            text = {
+                Column {
+                    Text("بسبب قيود واتساب، سيتم مشاركة كل صورة على حدة. اضغط على 'مشاركة' بجانب كل منتج.", fontSize = 12.sp, color = Color.Gray)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 300.dp)) {
+                        items(selectedProducts) { product ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(product.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Button(
+                                    onClick = { shareSingleProduct(context, product) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)) // لون واتساب
+                                ) { Text("مشاركة", color = Color.White) }
+                            }
+                            Divider()
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showShareDialog = false }) { Text("إغلاق") }
+            }
+        )
     }
 }
 
@@ -252,10 +277,11 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> imageUri = uri?.toString() }
 
-    // التحقق من الخسارة
-    val pPrice = convertArabicToEnglishNumbers(purchasePrice).toDoubleOrNull() ?: 0.0
-    val sPrice = convertArabicToEnglishNumbers(salePrice).toDoubleOrNull() ?: 0.0
-    val isLoss = (salePrice.isNotBlank() && purchasePrice.isNotBlank() && sPrice < pPrice)
+    // التحقق من صحة الأسعار
+    val pVal = convertArabicToEnglishNumbers(purchasePrice).toDoubleOrNull() ?: 0.0
+    val sVal = convertArabicToEnglishNumbers(salePrice).toDoubleOrNull() ?: 0.0
+    // السعر يعتبر خاطئاً إذا كان سعر البيع مساوياً أو أقل من سعر الشراء (وفي نفس الوقت ليسا فارغين)
+    val isPriceInvalid = purchasePrice.isNotBlank() && salePrice.isNotBlank() && sVal <= pVal
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("إضافة صنف جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
@@ -273,14 +299,28 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("القسم") }, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         
-        // رسالة تحذير الخسارة
-        if (isLoss) {
+        OutlinedTextField(
+            value = purchasePrice, 
+            onValueChange = { purchasePrice = it }, 
+            label = { Text("سعر الشراء") }, 
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), 
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedTextField(
+            value = salePrice, 
+            onValueChange = { salePrice = it }, 
+            label = { Text("سعر البيع") }, 
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), 
+            modifier = Modifier.fillMaxWidth(),
+            isError = isPriceInvalid
+        )
+        
+        // رسالة التقييد
+        if (isPriceInvalid) {
             Spacer(modifier = Modifier.height(4.dp))
-            Text("⚠️ تحذير: سعر البيع أقل من سعر الشراء (خسارة)!", color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("⚠️ خطأ: سعر البيع يجب أن يكون أكبر من سعر الشراء!", color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
         
         Spacer(modifier = Modifier.height(8.dp))
@@ -288,12 +328,18 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
         
         Spacer(modifier = Modifier.height(16.dp))
         
-        Button(onClick = { 
-            if (name.isNotBlank()) {
-                viewModel.addProduct(Product(name = name, barcode = barcode, category = if(category.isBlank()) "عام" else category, purchasePrice = pPrice, salePrice = sPrice, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
-                onSaveSuccess()
-            }
-        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ الصنف") }
+        Button(
+            onClick = { 
+                if (name.isNotBlank() && !isPriceInvalid) {
+                    viewModel.addProduct(Product(name = name, barcode = barcode, category = if(category.isBlank()) "عام" else category, purchasePrice = pVal, salePrice = sVal, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
+                    onSaveSuccess()
+                }
+            }, 
+            modifier = Modifier.fillMaxWidth(), 
+            // الزر يتعطل إذا كان هناك خطأ في السعر
+            enabled = name.isNotBlank() && !isPriceInvalid,
+            colors = ButtonDefaults.buttonColors(containerColor = if (isPriceInvalid) Color.Gray else Color(0xFFD71936))
+        ) { Text("حفظ الصنف") }
     }
 }
 
