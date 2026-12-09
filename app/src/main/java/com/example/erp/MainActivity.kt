@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -23,23 +22,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalContext
 
-// --- إعداد قاعدة البيانات ---
-val db = lazy { 
-    Room.databaseBuilder(
-        com.example.erp.AppContext.context, 
-        AppDatabase::class.java, "erp_database"
-    ).build() 
+// 1. إعداد قاعدة البيانات لتعمل في كل الشاشات
+object DatabaseProvider {
+    private var instance: AppDatabase? = null
+    fun getDatabase(context: android.content.Context): AppDatabase {
+        return instance ?: synchronized(this) {
+            val newInstance = Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                "erp_database"
+            ).build()
+            instance = newInstance
+            newInstance
+        }
+    }
 }
 
-// سنستخدم هذا الكائن للوصول للسياق (Context) في التطبيق
-object AppContext {
-    lateinit var context: android.content.Context
-}
-
-// --- ViewModel لإدارة البيانات ---
-class ProductViewModel : ViewModel() {
-    private val dao = db.value.productDao()
+// 2. الكلاس المسؤول عن جلب وحفظ البيانات
+class ProductViewModel(context: android.content.Context) : ViewModel() {
+    private val dao = DatabaseProvider.getDatabase(context).productDao()
     
     val products: StateFlow<List<Product>> = dao.getAllProducts().let { flow ->
         val state = MutableStateFlow<List<Product>>(emptyList())
@@ -56,12 +59,10 @@ class ProductViewModel : ViewModel() {
     }
 }
 
-// --- الواجهة الرئيسية ---
+// 3. الشاشة الأساسية للتطبيق
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AppContext.context = applicationContext // تهيئة السياق
-        
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
@@ -78,13 +79,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainScreen() {
     val navController = rememberNavController()
-    val viewModel: ProductViewModel = viewModel()
+    val context = LocalContext.current
+    val viewModel: ProductViewModel = viewModel { ProductViewModel(context) }
     
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = Color.White) {
-                NavigationBarItem(icon = { Icon(Icons.Default.Home, null) }, label = { Text("الرئيسية") }, selected = true, onClick = { navController.navigate("home") })
-                NavigationBarItem(icon = { Icon(Icons.Default.List, null) }, label = { Text("الأصناف") }, selected = false, onClick = { navController.navigate("products") })
+                NavigationBarItem(icon = { Icon(Icons.Default.Home, null) }, label = { Text("الرئيسية") }, selected = true, onClick = { })
+                NavigationBarItem(icon = { Icon(Icons.Default.List, null) }, label = { Text("الأصناف") }, selected = false, onClick = { })
                 FloatingActionButton(
                     onClick = { navController.navigate("add_product") },
                     containerColor = Color(0xFFD71936),
@@ -103,74 +105,66 @@ fun MainScreen() {
             startDestination = "home",
             modifier = Modifier.padding(paddingValues)
         ) {
-            composable("home") { HomeScreen(viewModel) }
-            composable("add_product") { AddProductScreen(viewModel) { navController.popBackStack() } }
-        }
-    }
-}
-
-// --- شاشة العرض ---
-@Composable
-fun HomeScreen(viewModel: ProductViewModel) {
-    val products by viewModel.products.collectAsState()
-    
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("لوحة التحكم", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        Text("الأصناف المضافة حديثاً:", color = Color.Gray)
-        Spacer(modifier = Modifier.height(8.dp))
-        
-        LazyColumn {
-            items(products) { product ->
-                Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(product.name, style = MaterialTheme.typography.bodyLarge)
-                        Text("${product.price} ر.ي", color = Color(0xFFD71936))
+            // الشاشة الرئيسية
+            composable("home") { 
+                val productList by viewModel.products.collectAsState()
+                Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                    Text("لوحة التحكم", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text("الأصناف المضافة حديثاً:", color = Color.Gray)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    
+                    LazyColumn {
+                        items(productList) { product ->
+                            Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Row(modifier = Modifier.padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(product.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text("${product.price} ر.ي", color = Color(0xFFD71936))
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-}
+            
+            // شاشة إضافة صنف
+            composable("add_product") { 
+                var name by remember { mutableStateOf("") }
+                var price by remember { mutableStateOf("") }
 
-// --- شاشة إضافة صنف ---
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AddProductScreen(viewModel: ProductViewModel, onSaveSuccess: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf("") }
-
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("إضافة صنف جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        OutlinedTextField(
-            value = name, 
-            onValueChange = { name = it }, 
-            label = { Text("اسم الصنف (إلزامي)") }, 
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(
-            value = price, 
-            onValueChange = { price = it }, 
-            label = { Text("سعر البيع") }, 
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        Button(
-            onClick = { 
-                if (name.isNotBlank()) {
-                    viewModel.addProduct(name, price.toDoubleOrNull() ?: 0.0)
-                    onSaveSuccess()
+                Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
+                    Text("إضافة صنف جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    
+                    OutlinedTextField(
+                        value = name, 
+                        onValueChange = { name = it }, 
+                        label = { Text("اسم الصنف (إلزامي)") }, 
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = price, 
+                        onValueChange = { price = it }, 
+                        label = { Text("سعر البيع") }, 
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    
+                    Button(
+                        onClick = { 
+                            if (name.isNotBlank()) {
+                                viewModel.addProduct(name, price.toDoubleOrNull() ?: 0.0)
+                                navController.popBackStack()
+                            }
+                        }, 
+                        modifier = Modifier.fillMaxWidth(), 
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))
+                    ) {
+                        Text("حفظ الصنف")
+                    }
                 }
-            }, 
-            modifier = Modifier.fillMaxWidth(), 
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))
-        ) {
-            Text("حفظ الصنف")
+            }
         }
     }
 }
