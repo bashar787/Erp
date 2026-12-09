@@ -11,7 +11,8 @@ data class Product(
     val category: String = "عام",
     val purchasePrice: Double = 0.0,
     val salePrice: Double = 0.0,
-    val quantity: Double = 0.0
+    val quantity: Double = 0.0,
+    val imageUri: String? = null // حقل جديد لحفظ مسار الصورة
 )
 
 @Dao
@@ -23,7 +24,7 @@ interface ProductDao {
     suspend fun insertProduct(product: Product)
 }
 
-@Database(entities = [Product::class], version = 2, exportSchema = false)
+@Database(entities = [Product::class], version = 3, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
 }
