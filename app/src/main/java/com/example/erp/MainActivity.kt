@@ -172,8 +172,6 @@ fun HomeScreen(viewModel: ProductViewModel) {
 }
 
 // --- شاشة جميع الأصناف مع ميزة التحديد للمشاركة ---
-@OptIn(ExperimentalMaterial3Api::class)
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AllProductsScreen(viewModel: ProductViewModel) {
     val productList by viewModel.products.collectAsState()
