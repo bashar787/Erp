@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.erp.AppViewModel
-import com.example.erp.data.*
+import com.example.erp.data.* // الاستيراد الصحيح
 import com.example.erp.utils.convertArabicToEnglishNumbers
 import com.example.erp.utils.shareProducts
 import java.text.SimpleDateFormat
@@ -110,15 +110,21 @@ fun ProductCard(product: Product) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var barcode by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("") }
     var purchasePrice by remember { mutableStateOf("") }
     var salePrice by remember { mutableStateOf("") }
     var quantity by remember { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<String?>(null) }
+
+    val categories by viewModel.categories.collectAsState()
+    var selectedCategory by remember { mutableStateOf("عام") }
+    var expanded by remember { mutableStateOf(false) }
+    var showAddCategoryDialog by remember { mutableStateOf(false) }
+    var newCategoryName by remember { mutableStateOf("") }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? -> imageUri = uri?.toString() }
 
@@ -139,10 +145,36 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف (إلزامي)") }, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = barcode, onValueChange = { barcode = it }, label = { Text("الباركود") }, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("القسم") }, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(8.dp))
         
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            ExposedDropdownMenuBox(
+                expanded = expanded,
+                onExpandedChange = { expanded = !expanded },
+                modifier = Modifier.weight(1f)
+            ) {
+                OutlinedTextField(
+                    value = selectedCategory,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("القسم") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    DropdownMenuItem(text = { Text("عام") }, onClick = { selectedCategory = "عام"; expanded = false })
+                    categories.forEach { category ->
+                        DropdownMenuItem(text = { Text(category.name) }, onClick = { selectedCategory = category.name; expanded = false })
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(onClick = { showAddCategoryDialog = true }, modifier = Modifier.background(Color(0xFFD71936), RoundedCornerShape(8.dp))) {
+                Icon(Icons.Default.Add, contentDescription = "إضافة قسم", tint = Color.White)
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), isError = isPriceInvalid)
@@ -160,7 +192,7 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
         Button(
             onClick = { 
                 if (name.isNotBlank() && !isPriceInvalid) {
-                    viewModel.addProduct(Product(name = name, barcode = barcode, category = if(category.isBlank()) "عام" else category, purchasePrice = pVal, salePrice = sVal, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
+                    viewModel.addProduct(Product(name = name, barcode = barcode, category = selectedCategory, purchasePrice = pVal, salePrice = sVal, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
                     onSaveSuccess()
                 }
             }, 
@@ -169,8 +201,28 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = if (isPriceInvalid) Color.Gray else Color(0xFFD71936))
         ) { Text("حفظ الصنف") }
     }
+
+    if (showAddCategoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddCategoryDialog = false },
+            title = { Text("إضافة قسم جديد") },
+            text = { OutlinedTextField(value = newCategoryName, onValueChange = { newCategoryName = it }, label = { Text("اسم القسم") }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {
+                Button(onClick = { 
+                    if (newCategoryName.isNotBlank()) {
+                        viewModel.addCategory(newCategoryName)
+                        selectedCategory = newCategoryName
+                        newCategoryName = ""
+                        showAddCategoryDialog = false
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("إضافة") }
+            },
+            dismissButton = { TextButton(onClick = { showAddCategoryDialog = false }) { Text("إلغاء") } }
+        )
+    }
 }
 
+// باقي الشاشات (الموردين، الطلبات، كشف الحساب) كما هي بدون تغيير
 @Composable
 fun SuppliersScreen(viewModel: AppViewModel, navController: NavController) {
     val supplierList by viewModel.suppliers.collectAsState()
@@ -183,10 +235,7 @@ fun SuppliersScreen(viewModel: AppViewModel, navController: NavController) {
             TopAppBar(title = { Text("الموردين") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White))
             LazyColumn(modifier = Modifier.padding(16.dp)) {
                 items(supplierList) { supplier ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { navController.navigate("ledger/${supplier.id}/${supplier.name}") },
-                        colors = CardDefaults.cardColors(containerColor = Color.White)
-                    ) {
+                    Card(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { navController.navigate("ledger/${supplier.id}/${supplier.name}") }, colors = CardDefaults.cardColors(containerColor = Color.White)) {
                         Row(modifier = Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(supplier.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                             Icon(Icons.Default.KeyboardArrowLeft, contentDescription = null, tint = Color.Gray)
@@ -202,7 +251,6 @@ fun SuppliersScreen(viewModel: AppViewModel, navController: NavController) {
 fun AddSupplierScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text("إضافة مورد جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
         Spacer(modifier = Modifier.height(16.dp))
@@ -210,9 +258,7 @@ fun AddSupplierScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
         Spacer(modifier = Modifier.height(8.dp))
         OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم الهاتف") }, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = { 
-            if (name.isNotBlank()) { viewModel.addSupplier(Supplier(name = name, phone = phone)); onSaveSuccess() }
-        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ المورد") }
+        Button(onClick = { if (name.isNotBlank()) { viewModel.addSupplier(Supplier(name = name, phone = phone)); onSaveSuccess() } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ المورد") }
     }
 }
 
@@ -220,20 +266,17 @@ fun AddSupplierScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
 fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel) {
     val transactions by viewModel.getLedger(supplierId).collectAsState(initial = emptyList())
     var showAddDialog by remember { mutableStateOf(false) }
-    
     var totalBalance = 0.0
     transactions.forEach { if (it.isDebit) totalBalance += it.amount else totalBalance -= it.amount }
 
     Column(modifier = Modifier.fillMaxSize().background(Color(0xFFF2F2F5))) {
         TopAppBar(title = { Text("كشف حساب: $supplierName") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White))
-        
         Card(modifier = Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("الرصيد الحالي", color = Color.Gray)
                 Text("${String.format("%.2f", totalBalance)} ر.ي", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if(totalBalance >= 0) Color(0xFFD71936) else Color(0xFF4CAF50))
             }
         }
-
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("الرصيد", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
             Text("المبلغ", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
@@ -241,12 +284,10 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
             Text("التاريخ", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
         }
         Divider(color = Color.Gray, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-
         LazyColumn(modifier = Modifier.weight(1f)) {
             var runningBalance = 0.0
             items(transactions.reversed()) { trx ->
                 if (trx.isDebit) runningBalance += trx.amount else runningBalance -= trx.amount
-                
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("${String.format("%.2f", runningBalance)}", modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 12.sp)
                     Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -260,7 +301,6 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
                 Divider(color = Color.LightGray.copy(alpha = 0.5f))
             }
         }
-
         Button(onClick = { showAddDialog = true }, modifier = Modifier.fillMaxWidth().padding(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("إضافة حركة / دفعة جديدة") }
     }
 
@@ -268,33 +308,21 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
         var desc by remember { mutableStateOf("") }
         var amount by remember { mutableStateOf("") }
         var isDebit by remember { mutableStateOf(true) }
-
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             title = { Text("إضافة حركة جديدة") },
             text = {
                 Column {
-                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("التفاصيل (مثال: شراء بضاعة، دفعة)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("التفاصيل") }, modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("المبلغ") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = isDebit, onClick = { isDebit = true })
-                        Text("عليه (شراء / استحقاق)")
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = !isDebit, onClick = { isDebit = false })
-                        Text("له (دفعة / سداد)")
-                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = isDebit, onClick = { isDebit = true }); Text("عليه (شراء)") }
+                    Row(verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = !isDebit, onClick = { isDebit = false }); Text("له (دفعة)") }
                 }
             },
             confirmButton = {
-                Button(onClick = { 
-                    if (desc.isNotBlank() && amount.isNotBlank()) {
-                        viewModel.addTransaction(LedgerTransaction(supplierId = supplierId, description = desc, amount = convertArabicToEnglishNumbers(amount).toDoubleOrNull() ?: 0.0, isDebit = isDebit))
-                        showAddDialog = false
-                    }
-                }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ") }
+                Button(onClick = { if (desc.isNotBlank() && amount.isNotBlank()) { viewModel.addTransaction(LedgerTransaction(supplierId = supplierId, description = desc, amount = convertArabicToEnglishNumbers(amount).toDoubleOrNull() ?: 0.0, isDebit = isDebit)); showAddDialog = false } }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ") }
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("إلغاء") } }
         )
@@ -305,9 +333,7 @@ fun LedgerScreen(supplierId: Int, supplierName: String, viewModel: AppViewModel)
 fun OrdersScreen(viewModel: AppViewModel, navController: NavController) {
     val orderList by viewModel.orders.collectAsState()
     Scaffold(
-        floatingActionButton = {
-            FloatingActionButton(onClick = { navController.navigate("create_order") }, containerColor = Color(0xFFD71936), contentColor = Color.White) { Icon(Icons.Default.Add, contentDescription = "طلب جديد") }
-        }
+        floatingActionButton = { FloatingActionButton(onClick = { navController.navigate("create_order") }, containerColor = Color(0xFFD71936), contentColor = Color.White) { Icon(Icons.Default.Add, contentDescription = "طلب جديد") } }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).background(Color(0xFFF2F2F5))) {
             TopAppBar(title = { Text("الطلبات والفواتير") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.White))
@@ -321,9 +347,7 @@ fun OrdersScreen(viewModel: AppViewModel, navController: NavController) {
                                 Text(sdf.format(Date(orderWithItems.order.date)), fontSize = 12.sp, color = Color.Gray)
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            orderWithItems.items.forEach { item ->
-                                Text("• ${item.productName} (${item.quantity} × ${item.price})", fontSize = 14.sp)
-                            }
+                            orderWithItems.items.forEach { item -> Text("• ${item.productName} (${item.quantity} × ${item.price})", fontSize = 14.sp) }
                             Divider(modifier = Modifier.padding(vertical = 8.dp))
                             Text("الإجمالي: ${orderWithItems.order.totalAmount} ر.ي", color = Color(0xFFD71936), fontWeight = FontWeight.Bold)
                         }
@@ -343,11 +367,9 @@ fun CreateOrderScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).background(Color(0xFFF2F2F5))) {
         Text("إنشاء طلب جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
         Spacer(modifier = Modifier.height(16.dp))
-        
         OutlinedTextField(value = customerName, onValueChange = { customerName = it }, label = { Text("اسم العميل") }, modifier = Modifier.fillMaxWidth())
         Spacer(modifier = Modifier.height(16.dp))
         Text("اختر الأصناف:", fontWeight = FontWeight.Bold)
-        
         LazyColumn(modifier = Modifier.weight(1f)) {
             items(productList) { product ->
                 val qty = cart[product] ?: 0.0
@@ -364,20 +386,8 @@ fun CreateOrderScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
                 }
             }
         }
-
         val total = cart.entries.sumOf { it.key.salePrice * it.value }
         Text("الإجمالي: $total ر.ي", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Color(0xFFD71936), modifier = Modifier.padding(vertical = 8.dp))
-        
-        Button(
-            onClick = { 
-                if (customerName.isNotBlank() && cart.isNotEmpty()) {
-                    viewModel.createOrder(customerName, cart)
-                    onSaveSuccess()
-                }
-            }, 
-            modifier = Modifier.fillMaxWidth(), 
-            enabled = customerName.isNotBlank() && cart.isNotEmpty(),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))
-        ) { Text("حفظ الطلب") }
+        Button(onClick = { if (customerName.isNotBlank() && cart.isNotEmpty()) { viewModel.createOrder(customerName, cart); onSaveSuccess() } }, modifier = Modifier.fillMaxWidth(), enabled = customerName.isNotBlank() && cart.isNotEmpty(), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("حفظ الطلب") }
     }
 }
