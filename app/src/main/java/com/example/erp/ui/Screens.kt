@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.example.erp.AppViewModel
-import com.example.erp.data.* // الاستيراد الصحيح
+import com.example.erp.data.*
 import com.example.erp.utils.convertArabicToEnglishNumbers
 import com.example.erp.utils.shareProducts
 import java.text.SimpleDateFormat
@@ -120,12 +120,9 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     var quantity by remember { mutableStateOf("") }
     var imageUri by remember { mutableStateOf<String?>(null) }
 
-    // متغيرات القسم
     val categories by viewModel.categories.collectAsState()
     var selectedCategory by remember { mutableStateOf("عام") }
     var expanded by remember { mutableStateOf(false) }
-    
-    // متغيرات نافذة إضافة قسم جديد
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryName by remember { mutableStateOf("") }
 
@@ -143,91 +140,6 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
             if (imageUri != null) AsyncImage(model = imageUri, contentDescription = "صورة الصنف", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             else Column(horizontalAlignment = Alignment.CenterHorizontally) { Icon(Icons.Default.Add, contentDescription = null, tint = Color.Gray); Text("إضافة صورة للمنتج", color = Color.Gray) }
         }
-        
-        Spacer(modifier = Modifier.height(16.dp))
-        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف (إلزامي)") }, modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = barcode, onValueChange = { barcode = it }, label = { Text("الباركود") }, modifier = Modifier.fillMaxWidth())
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        // --- القائمة المنسدلة للأقسام ---
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded },
-                modifier = Modifier.weight(1f)
-            ) {
-                OutlinedTextField(
-                    value = selectedCategory,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("القسم") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
-                )
-                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                    DropdownMenuItem(text = { Text("عام") }, onClick = { selectedCategory = "عام"; expanded = false })
-                    categories.forEach { category ->
-                        DropdownMenuItem(text = { Text(category.name) }, onClick = { selectedCategory = category.name; expanded = false })
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            IconButton(onClick = { showAddCategoryDialog = true }, modifier = Modifier.background(Color(0xFFD71936), RoundedCornerShape(8.dp))) {
-                Icon(Icons.Default.Add, contentDescription = "إضافة قسم", tint = Color.White)
-            }
-        }
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = purchasePrice, onValueChange = { purchasePrice = it }, label = { Text("سعر الشراء") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = salePrice, onValueChange = { salePrice = it }, label = { Text("سعر البيع") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(), isError = isPriceInvalid)
-        
-        if (isPriceInvalid) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text("⚠️ خطأ: سعر البيع يجب أن يكون أكبر من سعر الشراء!", color = Color.Red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        
-        Spacer(modifier = Modifier.height(8.dp))
-        OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("الكمية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        
-        Spacer(modifier = Modifier.height(16.dp))
-        
-        Button(
-            onClick = { 
-                if (name.isNotBlank() && !isPriceInvalid) {
-                    viewModel.addProduct(Product(name = name, barcode = barcode, category = selectedCategory, purchasePrice = pVal, salePrice = sVal, quantity = convertArabicToEnglishNumbers(quantity).toDoubleOrNull() ?: 0.0, imageUri = imageUri))
-                    onSaveSuccess()
-                }
-            }, 
-            modifier = Modifier.fillMaxWidth(), 
-            enabled = name.isNotBlank() && !isPriceInvalid,
-            colors = ButtonDefaults.buttonColors(containerColor = if (isPriceInvalid) Color.Gray else Color(0xFFD71936))
-        ) { Text("حفظ الصنف") }
-    }
-
-    // نافذة إضافة قسم جديد
-    if (showAddCategoryDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddCategoryDialog = false },
-            title = { Text("إضافة قسم جديد") },
-            text = {
-                OutlinedTextField(value = newCategoryName, onValueChange = { newCategoryName = it }, label = { Text("اسم القسم") }, modifier = Modifier.fillMaxWidth())
-            },
-            confirmButton = {
-                Button(onClick = { 
-                    if (newCategoryName.isNotBlank()) {
-                        viewModel.addCategory(newCategoryName)
-                        selectedCategory = newCategoryName // اختياره تلقائياً بعد الإضافة
-                        newCategoryName = ""
-                        showAddCategoryDialog = false
-                    }
-                }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD71936))) { Text("إضافة") }
-            },
-            dismissButton = { TextButton(onClick = { showAddCategoryDialog = false }) { Text("إلغاء") } }
-        )
-    }
-}
         
         Spacer(modifier = Modifier.height(16.dp))
         OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم الصنف (إلزامي)") }, modifier = Modifier.fillMaxWidth())
@@ -310,7 +222,6 @@ fun AddProductScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     }
 }
 
-// باقي الشاشات (الموردين، الطلبات، كشف الحساب) كما هي بدون تغيير
 @Composable
 fun SuppliersScreen(viewModel: AppViewModel, navController: NavController) {
     val supplierList by viewModel.suppliers.collectAsState()
