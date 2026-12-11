@@ -3,7 +3,7 @@ package com.example.erp
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.erp.data.* // استيراد شامل لجميع الجداول
+import com.example.erp.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,39 +13,31 @@ import kotlinx.coroutines.launch
 class AppViewModel(context: Context) : ViewModel() {
     private val db = DatabaseProvider.getDatabase(context)
     
-    val products: StateFlow<List<Product>> = db.productDao().getAllProducts().let { flow ->
-        val state = MutableStateFlow<List<Product>>(emptyList())
-        viewModelScope.launch { flow.collect { list -> state.value = list } }
-        state
-
-    val categories: StateFlow<List<CategoryEntity>> = db.categoryDao().getAllCategories().let { flow ->
-    val state = MutableStateFlow<List<CategoryEntity>>(emptyList())
-    viewModelScope.launch { flow.collect { list -> state.value = list } }
-    state
-}
-
-fun addCategory(name: String) {
-    viewModelScope.launch(Dispatchers.IO) { db.categoryDao().insertCategory(CategoryEntity(name = name)) }
-}
-    }
-    fun addProduct(product: Product) { viewModelScope.launch(Dispatchers.IO) { db.productDao().insertProduct(product) } }
-
-    val suppliers: StateFlow<List<Supplier>> = db.supplierDao().getAllSuppliers().let { flow ->
-        val state = MutableStateFlow<List<Supplier>>(emptyList())
+    val products: StateFlow<List<com.example.erp.data.Product>> = db.productDao().getAllProducts().let { flow ->
+        val state = MutableStateFlow<List<com.example.erp.data.Product>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
         state
     }
-    fun addSupplier(supplier: Supplier) { viewModelScope.launch(Dispatchers.IO) { db.supplierDao().insertSupplier(supplier) } }
+    fun addProduct(product: com.example.erp.data.Product) { viewModelScope.launch(Dispatchers.IO) { db.productDao().insertProduct(product) } }
 
-    fun getLedger(supplierId: Int): Flow<List<LedgerTransaction>> = db.ledgerDao().getTransactionsForSupplier(supplierId)
-    fun addTransaction(transaction: LedgerTransaction) { viewModelScope.launch(Dispatchers.IO) { db.ledgerDao().insertTransaction(transaction) } }
-
-    val orders: StateFlow<List<OrderWithItems>> = db.orderDao().getAllOrdersWithItems().let { flow ->
-        val state = MutableStateFlow<List<OrderWithItems>>(emptyList())
+    val suppliers: StateFlow<List<com.example.erp.data.Supplier>> = db.supplierDao().getAllSuppliers().let { flow ->
+        val state = MutableStateFlow<List<com.example.erp.data.Supplier>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
         state
     }
-    fun createOrder(customerName: String, cart: Map<Product, Double>) {
+    fun addSupplier(supplier: com.example.erp.data.Supplier) { viewModelScope.launch(Dispatchers.IO) { db.supplierDao().insertSupplier(supplier) } }
+
+    fun getLedger(supplierId: Int): Flow<List<com.example.erp.data.LedgerTransaction>> = db.ledgerDao().getTransactionsForSupplier(supplierId)
+    fun addTransaction(transaction: com.example.erp.data.LedgerTransaction) { viewModelScope.launch(Dispatchers.IO) { db.ledgerDao().insertTransaction(transaction) } }
+
+    val orders: StateFlow<List<com.example.erp.data.OrderWithItems>> = db.orderDao().getAllOrdersWithItems().let { flow ->
+        val state = MutableStateFlow<List<com.example.erp.data.OrderWithItems>>(emptyList())
+        viewModelScope.launch { flow.collect { list -> state.value = list } }
+        state
+    }
+    
+    // هنا حددنا نوع المنتج بدقة لتفادي أي تضارب
+    fun createOrder(customerName: String, cart: Map<com.example.erp.data.Product, Double>) {
         viewModelScope.launch(Dispatchers.IO) {
             val total = cart.entries.sumOf { it.key.salePrice * it.value }
             val orderId = db.orderDao().insertOrder(OrderEntity(customerName = customerName, totalAmount = total)).toInt()
@@ -56,9 +48,8 @@ fun addCategory(name: String) {
         }
     }
 
-    // --- الأقسام (جديد) ---
-    val categories: StateFlow<List<CategoryEntity>> = db.categoryDao().getAllCategories().let { flow ->
-        val state = MutableStateFlow<List<CategoryEntity>>(emptyList())
+    val categories: StateFlow<List<com.example.erp.data.CategoryEntity>> = db.categoryDao().getAllCategories().let { flow ->
+        val state = MutableStateFlow<List<com.example.erp.data.CategoryEntity>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
         state
     }
