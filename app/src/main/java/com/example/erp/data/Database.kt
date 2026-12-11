@@ -16,13 +16,6 @@ data class Product(
     val imageUri: String? = null
 )
 
-@Dao
-interface ProductDao {
-    @Query("SELECT * FROM products ORDER BY id DESC")
-    fun getAllProducts(): Flow<List<Product>>
-    @Insert suspend fun insertProduct(product: Product)
-}
-
 @Entity(tableName = "suppliers")
 data class Supplier(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -39,20 +32,6 @@ data class LedgerTransaction(
     val amount: Double,
     val isDebit: Boolean
 )
-
-@Dao
-interface SupplierDao {
-    @Query("SELECT * FROM suppliers ORDER BY id DESC")
-    fun getAllSuppliers(): Flow<List<Supplier>>
-    @Insert suspend fun insertSupplier(supplier: Supplier)
-}
-
-@Dao
-interface LedgerDao {
-    @Query("SELECT * FROM ledger_transactions WHERE supplierId = :supplierId ORDER BY date DESC")
-    fun getTransactionsForSupplier(supplierId: Int): Flow<List<LedgerTransaction>>
-    @Insert suspend fun insertTransaction(transaction: LedgerTransaction)
-}
 
 @Entity(tableName = "orders")
 data class OrderEntity(
@@ -71,10 +50,37 @@ data class OrderItemEntity(
     val quantity: Double
 )
 
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val name: String
+)
+
 data class OrderWithItems(
     @Embedded val order: OrderEntity,
     @Relation(parentColumn = "id", entityColumn = "orderId") val items: List<OrderItemEntity>
 )
+
+@Dao
+interface ProductDao {
+    @Query("SELECT * FROM products ORDER BY id DESC")
+    fun getAllProducts(): Flow<List<Product>>
+    @Insert suspend fun insertProduct(product: Product)
+}
+
+@Dao
+interface SupplierDao {
+    @Query("SELECT * FROM suppliers ORDER BY id DESC")
+    fun getAllSuppliers(): Flow<List<Supplier>>
+    @Insert suspend fun insertSupplier(supplier: Supplier)
+}
+
+@Dao
+interface LedgerDao {
+    @Query("SELECT * FROM ledger_transactions WHERE supplierId = :supplierId ORDER BY date DESC")
+    fun getTransactionsForSupplier(supplierId: Int): Flow<List<LedgerTransaction>>
+    @Insert suspend fun insertTransaction(transaction: LedgerTransaction)
+}
 
 @Dao
 interface OrderDao {
@@ -84,27 +90,17 @@ interface OrderDao {
     @Insert suspend fun insertOrderItems(items: List<OrderItemEntity>)
 }
 
-
-@Entity(tableName = "categories")
-data class CategoryEntity(
-    @PrimaryKey(autoGenerate = true) val id: Int = 0,
-    val name: String
-)
-
 @Dao
 interface CategoryDao {
     @Query("SELECT * FROM categories ORDER BY name ASC")
     fun getAllCategories(): Flow<List<CategoryEntity>>
-    
-    @Insert
-    suspend fun insertCategory(category: CategoryEntity)
+    @Insert suspend fun insertCategory(category: CategoryEntity)
 }
+
 @Database(
     entities = [Product::class, Supplier::class, LedgerTransaction::class, OrderEntity::class, OrderItemEntity::class, CategoryEntity::class], 
     version = 6, exportSchema = false
 )
-{
-
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
     abstract fun supplierDao(): SupplierDao
