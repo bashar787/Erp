@@ -361,7 +361,8 @@ fun OrdersScreen(viewModel: AppViewModel, navController: NavController) {
 fun CreateOrderScreen(viewModel: AppViewModel, onSaveSuccess: () -> Unit) {
     val productList by viewModel.products.collectAsState()
     var customerName by remember { mutableStateOf("") }
-    val cart = remember { mutableStateMapOf<Product, Double>() }
+    // هنا حددنا النوع صراحةً ليكون com.example.erp.data.Product
+    val cart = remember { mutableStateMapOf<com.example.erp.data.Product, Double>() }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp).background(Color(0xFFF2F2F5))) {
         Text("إنشاء طلب جديد", style = MaterialTheme.typography.headlineMedium, color = Color(0xFF29292D))
