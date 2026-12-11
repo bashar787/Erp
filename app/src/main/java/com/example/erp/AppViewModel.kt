@@ -3,7 +3,7 @@ package com.example.erp
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.erp.data.*
+import com.example.erp.data.* // استيراد شامل لجميع الجداول
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,7 +35,6 @@ class AppViewModel(context: Context) : ViewModel() {
         viewModelScope.launch { flow.collect { list -> state.value = list } }
         state
     }
-
     fun createOrder(customerName: String, cart: Map<Product, Double>) {
         viewModelScope.launch(Dispatchers.IO) {
             val total = cart.entries.sumOf { it.key.salePrice * it.value }
@@ -45,5 +44,15 @@ class AppViewModel(context: Context) : ViewModel() {
             }
             db.orderDao().insertOrderItems(items)
         }
+    }
+
+    // --- الأقسام (جديد) ---
+    val categories: StateFlow<List<CategoryEntity>> = db.categoryDao().getAllCategories().let { flow ->
+        val state = MutableStateFlow<List<CategoryEntity>>(emptyList())
+        viewModelScope.launch { flow.collect { list -> state.value = list } }
+        state
+    }
+    fun addCategory(name: String) {
+        viewModelScope.launch(Dispatchers.IO) { db.categoryDao().insertCategory(CategoryEntity(name = name)) }
     }
 }
