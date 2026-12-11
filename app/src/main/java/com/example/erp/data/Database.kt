@@ -110,6 +110,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun supplierDao(): SupplierDao
     abstract fun ledgerDao(): LedgerDao
     abstract fun orderDao(): OrderDao
+    abstract fun categoryDao(): CategoryDao
 }
 
 object DatabaseProvider {
