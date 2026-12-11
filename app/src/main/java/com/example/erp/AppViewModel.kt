@@ -17,6 +17,16 @@ class AppViewModel(context: Context) : ViewModel() {
         val state = MutableStateFlow<List<Product>>(emptyList())
         viewModelScope.launch { flow.collect { list -> state.value = list } }
         state
+
+    val categories: StateFlow<List<CategoryEntity>> = db.categoryDao().getAllCategories().let { flow ->
+    val state = MutableStateFlow<List<CategoryEntity>>(emptyList())
+    viewModelScope.launch { flow.collect { list -> state.value = list } }
+    state
+}
+
+fun addCategory(name: String) {
+    viewModelScope.launch(Dispatchers.IO) { db.categoryDao().insertCategory(CategoryEntity(name = name)) }
+}
     }
     fun addProduct(product: Product) { viewModelScope.launch(Dispatchers.IO) { db.productDao().insertProduct(product) } }
 
