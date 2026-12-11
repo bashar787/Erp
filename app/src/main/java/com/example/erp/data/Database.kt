@@ -84,10 +84,27 @@ interface OrderDao {
     @Insert suspend fun insertOrderItems(items: List<OrderItemEntity>)
 }
 
-@Database(
-    entities = [Product::class, Supplier::class, LedgerTransaction::class, OrderEntity::class, OrderItemEntity::class], 
-    version = 5, exportSchema = false
+
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val name: String
 )
+
+@Dao
+interface CategoryDao {
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    fun getAllCategories(): Flow<List<CategoryEntity>>
+    
+    @Insert
+    suspend fun insertCategory(category: CategoryEntity)
+}
+@Database(
+    entities = [Product::class, Supplier::class, LedgerTransaction::class, OrderEntity::class, OrderItemEntity::class, CategoryEntity::class], 
+    version = 6, exportSchema = false
+)
+{
+
 abstract class AppDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
     abstract fun supplierDao(): SupplierDao
